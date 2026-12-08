@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<div onClick="{{ pick }}" onDragOver="{{ onDragOver }}" onDragLeave="{{ onDragLeave }}" onDrop="{{ onDrop }}" title="Click or drop to replace" style="position:{{ pos }};inset:0;width:100%;aspect-ratio:{{ ar }};background:repeating-linear-gradient(135deg,#E7E9EE 0 9px,#EEEFF3 9px 18px);border-radius:{{ radius }};overflow:hidden;box-sizing:border-box;cursor:pointer;outline:{{ dropOutline }};outline-offset:-2px;">
+  <input ref="{{ inputRef }}" type="file" accept="image/*,video/*" onChange="{{ onFile }}" onClick="{{ stop }}" style="display:none;">
+  <sc-if value="{{ showImg }}" hint-placeholder-val="{{ false }}">
+    <img src="{{ src }}" alt="{{ file }}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;">
+  </sc-if>
+  <sc-if value="{{ showVideo }}" hint-placeholder-val="{{ false }}">
+    <video src="{{ src }}" autoPlay="{{ true }}" muted="{{ true }}" loop="{{ true }}" playsInline="{{ true }}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;"></video>
+  </sc-if>
+  <sc-if value="{{ empty }}" hint-placeholder-val="{{ true }}">
+    <div style="position:absolute;top:8px;left:8px;width:10px;height:10px;border-top:1px solid #9EA3B3;border-left:1px solid #9EA3B3;"></div>
+    <div style="position:absolute;top:8px;right:8px;width:10px;height:10px;border-top:1px solid #9EA3B3;border-right:1px solid #9EA3B3;"></div>
+    <div style="position:absolute;bottom:8px;left:8px;width:10px;height:10px;border-bottom:1px solid #9EA3B3;border-left:1px solid #9EA3B3;"></div>
+    <div style="position:absolute;bottom:8px;right:8px;width:10px;height:10px;border-bottom:1px solid #9EA3B3;border-right:1px solid #9EA3B3;"></div>
+    <div style="position:absolute;left:12px;right:12px;bottom:18px;display:flex;flex-direction:column;align-items:center;gap:2px;font-family:'IBM Plex Mono',monospace;font-size:10px;line-height:1.3;letter-spacing:0.04em;color:#5A5F70;text-align:center;word-break:break-all;">
+      <span>{{ file }}</span>
+      <span style="color:#868B9B;">{{ ratioLabel }}</span>
+    </div>
+    <sc-if value="{{ video }}" hint-placeholder-val="{{ false }}">
+      <div style="position:absolute;top:50%;left:50%;width:44px;height:44px;margin:-30px 0 0 -22px;border-radius:50%;background:#FFFFFF;border:1px solid #D9DBE3;display:flex;align-items:center;justify-content:center;">
+        <div style="width:0;height:0;border-top:7px solid transparent;border-bottom:7px solid transparent;border-left:11px solid #2E3CF0;margin-left:3px;"></div>
+      </div>
+    </sc-if>
+  </sc-if>
+  <sc-if value="{{ hasPill }}" hint-placeholder-val="{{ false }}">
+    <div style="position:absolute;top:12px;left:12px;background:#FFFFFF;color:#12141C;border-radius:999px;padding:4px 10px;font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:0.08em;text-transform:uppercase;">{{ pill }}</div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:320,&quot;height&quot;:400},&quot;file&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;hero-main.jpg&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;ratio&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;4:5&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;video&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;},&quot;pill&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;&quot;,&quot;tsType&quot;:&quot;string&quot;}}">
+const PH_DB = (() => {
+  let p;
+  const db = () => p || (p = new Promise((res, rej) => {
+    const r = indexedDB.open('flixstock-placeholders', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('media');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const tx = (mode, fn) => db().then(d => new Promise((res, rej) => {
+    const t = d.transaction('media', mode); const q = fn(t.objectStore('media'));
+    t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error);
+  }));
+  return {
+    get: k => tx('readonly', s => s.get(k)),
+    set: (k, v) => tx('readwrite', s => s.put(v, k)),
+    del: k => tx('readwrite', s => s.delete(k))
+  };
+})();
+
+class Component extends DCLogic {
+  state = { src: null, isVideo: false, over: false };
+  inputRef = React.createRef();
+  key() { return 'ph:' + (this.props.file || 'image.jpg'); }
+  componentDidMount() {
+    const f = this.props.file || 'image.jpg';
+    const emb = (window.__PH_EMBED && window.__PH_EMBED[f]) || ('images/' + f);
+    const embVid = emb.startsWith('data:video');
+    PH_DB.get(this.key()).then(blob => {
+      if (blob) this.show(blob);
+      else if (emb) this.setState({ src: emb, isVideo: embVid });
+    }).catch(() => { if (emb) this.setState({ src: emb, isVideo: embVid }); });
+  }
+  componentWillUnmount() { if (this.state.src && this.state.src.startsWith('blob:')) URL.revokeObjectURL(this.state.src); }
+  show(blob) {
+    if (this.state.src && this.state.src.startsWith('blob:')) URL.revokeObjectURL(this.state.src);
+    this.setState({ src: URL.createObjectURL(blob), isVideo: (blob.type || '').startsWith('video') });
+  }
+  accept(f) {
+    if (!f || !/^(image|video)\//.test(f.type)) return;
+    this.show(f);
+    PH_DB.set(this.key(), f).catch(() => {});
+  }
+  renderVals() {
+    const p = this.props;
+    const ratio = p.ratio || '4:5';
+    const has = !!this.state.src;
+    return {
+      file: p.file || 'image.jpg',
+      ratioLabel: p.ratioLabel || ratio,
+      ar: p.fill ? 'auto' : ratio.replace(':', ' / '),
+      pos: p.fill ? 'absolute' : 'relative',
+      radius: (p.radius ?? 10) + 'px',
+      video: !!p.video,
+      pill: p.pill,
+      hasPill: !!p.pill,
+      src: this.state.src,
+      hasMedia: has,
+      empty: !has,
+      showImg: has && !this.state.isVideo,
+      showVideo: has && this.state.isVideo,
+      dropOutline: this.state.over ? '2px solid #2E3CF0' : 'none',
+      inputRef: this.inputRef,
+      stop: e => e.stopPropagation(),
+      pick: () => this.inputRef.current && this.inputRef.current.click(),
+      onFile: e => { this.accept(e.target.files && e.target.files[0]); e.target.value = ''; },
+      onDragOver: e => { e.preventDefault(); if (!this.state.over) this.setState({ over: true }); },
+      onDragLeave: () => this.setState({ over: false }),
+      onDrop: e => { e.preventDefault(); this.setState({ over: false }); this.accept(e.dataTransfer.files && e.dataTransfer.files[0]); },
+      clear: e => {
+        e.stopPropagation();
+        if (this.state.src) URL.revokeObjectURL(this.state.src);
+        this.setState({ src: null, isVideo: false });
+        PH_DB.del(this.key()).catch(() => {});
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>
