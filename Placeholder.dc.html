@@ -10,8 +10,7 @@
 </head>
 <body>
 <x-dc>
-<div onClick="{{ pick }}" onDragOver="{{ onDragOver }}" onDragLeave="{{ onDragLeave }}" onDrop="{{ onDrop }}" title="{{ hint }}" style="position:{{ pos }};inset:0;width:100%;aspect-ratio:{{ ar }};background:repeating-linear-gradient(135deg,#E7E9EE 0 9px,#EEEFF3 9px 18px);border-radius:{{ radius }};overflow:hidden;box-sizing:border-box;cursor:{{ cursor }};outline:{{ dropOutline }};outline-offset:-2px;">
-  <input ref="{{ inputRef }}" type="file" accept="image/*,video/*" onChange="{{ onFile }}" onClick="{{ stop }}" style="display:none;">
+<div style="position:{{ pos }};inset:0;width:100%;aspect-ratio:{{ ar }};background:repeating-linear-gradient(135deg,#E7E9EE 0 9px,#EEEFF3 9px 18px);border-radius:{{ radius }};overflow:hidden;box-sizing:border-box;">
   <sc-if value="{{ showImg }}" hint-placeholder-val="{{ false }}">
     <img src="{{ src }}" alt="{{ file }}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;">
   </sc-if>
@@ -63,12 +62,11 @@ const PH_DB = (() => {
   };
 })();
 
-// Uploads only work inside Claude Design; published copies show the files in images/.
+// Inside Claude Design, previously placed media is read from browser storage; published copies use images/. No device uploads.
 const PH_EDIT = /claudeusercontent\.com$/.test(location.hostname);
 
 class Component extends DCLogic {
-  state = { src: null, isVideo: false, over: false, muted: true };
-  inputRef = React.createRef();
+  state = { src: null, isVideo: false, muted: true };
   videoRef = React.createRef();
   key() { return 'ph:' + (this.props.file || 'image.jpg'); }
   componentDidMount() {
@@ -86,11 +84,6 @@ class Component extends DCLogic {
   show(blob) {
     if (this.state.src && this.state.src.startsWith('blob:')) URL.revokeObjectURL(this.state.src);
     this.setState({ src: URL.createObjectURL(blob), isVideo: (blob.type || '').startsWith('video') });
-  }
-  accept(f) {
-    if (!PH_EDIT || !f || !/^(image|video)\//.test(f.type)) return;
-    this.show(f);
-    PH_DB.set(this.key(), f).catch(() => {});
   }
   renderVals() {
     const p = this.props;
@@ -110,8 +103,6 @@ class Component extends DCLogic {
       empty: !has,
       showImg: has && !this.state.isVideo,
       showVideo: has && this.state.isVideo,
-      cursor: PH_EDIT ? 'pointer' : 'default',
-      hint: PH_EDIT ? 'Click or drop to replace' : undefined,
       videoRef: this.setVideo || (this.setVideo = el => { this.videoRef.current = el; if (el) { el.muted = this.state.muted; el.defaultMuted = true; } }),
       enforceMute: e => { e.target.muted = this.state.muted; },
       muted: this.state.muted,
@@ -123,20 +114,6 @@ class Component extends DCLogic {
         const v = this.videoRef.current;
         if (v) { v.muted = m; if (!m) v.play().catch(() => {}); }
         this.setState({ muted: m });
-      },
-      dropOutline: this.state.over ? '2px solid #2E3CF0' : 'none',
-      inputRef: this.inputRef,
-      stop: e => e.stopPropagation(),
-      pick: () => PH_EDIT && this.inputRef.current && this.inputRef.current.click(),
-      onFile: e => { this.accept(e.target.files && e.target.files[0]); e.target.value = ''; },
-      onDragOver: e => { if (!PH_EDIT) return; e.preventDefault(); if (!this.state.over) this.setState({ over: true }); },
-      onDragLeave: () => this.setState({ over: false }),
-      onDrop: e => { if (!PH_EDIT) return; e.preventDefault(); this.setState({ over: false }); this.accept(e.dataTransfer.files && e.dataTransfer.files[0]); },
-      clear: e => {
-        e.stopPropagation();
-        if (this.state.src) URL.revokeObjectURL(this.state.src);
-        this.setState({ src: null, isVideo: false });
-        PH_DB.del(this.key()).catch(() => {});
       }
     };
   }
